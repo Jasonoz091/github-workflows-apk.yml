@@ -1,0 +1,56 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0b0e14">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg"><title>X32 IEM</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b0e14;color:#f1f5f9;font-family:system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:1100px;margin:auto;padding:14px}.card{background:#131822;border:1px solid #263042;border-radius:14px;padding:16px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}.narrow{max-width:440px;margin:auto;text-align:center}
+input,select,button{font:inherit;padding:11px;border-radius:9px;border:1px solid #36455e;background:#0e131b;color:inherit;width:100%;margin-top:8px}
+button{cursor:pointer;font-weight:700;touch-action:manipulation}.go{background:#10b981;color:#052e16}.stop{background:#dc2626}
+.row{display:flex;gap:8px;align-items:center}.big{font-size:64px;font-weight:900;color:#10b981}.vol{height:110px;font-size:44px}
+#status{color:#f59e0b;font-size:13px}img{background:#fff;border-radius:10px;max-width:200px}input[type=range]{padding:0}
+</style></head><body><main><div id="status">Connecting…</div><div id="app"></div></main>
+<script>
+const $=id=>document.getElementById(id);
+let ws,S={role:'none'},pin='',dragging=false;
+let id;try{id=localStorage.iemId}catch{}
+if(!id){id=Math.random().toString(36).slice(2)+Date.now().toString(36);try{localStorage.iemId=id}catch{}}
+const code=new URLSearchParams(location.search).get('code')||'';
+const send=o=>ws.readyState===1&&ws.send(JSON.stringify(o));
+const db=f=>f<=0?'-∞ dB':(f>=.5?40*f-30:f>=.25?80*f-50:f>=.0625?160*f-70:480*f-90).toFixed(1)+' dB';
+function connect(){
+  ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
+  ws.onopen=()=>{send({t:'hello',id});if(pin)send({t:'admin',key:pin})};
+  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.error)return alert(m.error);S=m;if(!dragging)draw()};
+  ws.onclose=()=>{$('status').textContent='Connection lost. Reconnecting…';setTimeout(connect,1500)};
+}
+function draw(){
+  $('status').textContent=S.x32?'● X32 connected':'● Phone connected to host, but the X32 is not responding';
+  const a=$('app');
+  if(S.role==='admin')return admin(a);
+  if(S.role==='singer'){
+    const b=S.bus;
+    a.innerHTML=b?`<div class="narrow"><div class="card"><b>${S.name}</b>, bus ${b.id} (${b.name})<div class="big">${b.muted?'MUTED':Math.round(b.fader*100)+'%'}</div>${db(b.fader)}, limit ${db(S.ceiling)}</div>
+    <div class="row"><button class="vol" onclick="send({t:'step',value:-1})">−</button><button class="vol" onclick="send({t:'step',value:1})">+</button></div>
+    <button class="${b.muted?'stop':'go'}" onclick="send({t:'mute',value:${!b.muted}})">${b.muted?'Tap to unmute':'Tap to mute'}</button><button onclick="send({t:'leave'})">Leave mix</button></div>`
+    :`<div class="card narrow">Waiting for the admin to approve you…<button onclick="send({t:'leave'})">Cancel</button></div>`;return;
+  }
+  if($('name'))return;
+  a.innerHTML=`<div class="narrow"><div class="card"><h2>Join your in-ear mix</h2><input id="name" placeholder="Your name" maxlength="24"><input id="code" inputmode="numeric" placeholder="Pairing code" value="${code.replace(/\D/g,'')}"><button class="go" onclick="send({t:'join',name:$('name').value,key:$('code').value})">Join</button></div>
+  <div class="card"><input id="pin" type="password" inputmode="numeric" placeholder="Admin PIN"><button onclick="pin=$('pin').value;send({t:'admin',key:pin})">Open admin console</button></div></div>`;
+}
+function admin(a){
+  const opts=sel=>S.buses.map(b=>`<option value="${b.id}" ${b.id===sel?'selected':''}>Bus ${b.id}: ${b.name}</option>`).join('');
+  a.innerHTML=`<div class="card narrow">${S.qr?`<img src="${S.qr}" alt="Join QR code">`:''}<h2>Code ${S.code}</h2><div>${S.link}</div><button onclick="send({t:'newcode'})">New code</button></div>
+  <div class="card">X32 IP address<input value="${S.x32Ip.replace(/[^\w.]/g,'')}" onchange="send({t:'x32',value:this.value})">
+  <p>Volume limit: ${db(S.ceiling)}</p><input type="range" min="0.5" max="1" step="0.01" value="${S.ceiling}" onchange="send({t:'ceiling',value:+this.value})">
+  <label class="row"><input type="checkbox" style="width:auto" ${S.auto?'checked':''} onchange="send({t:'auto',value:this.checked})">Accept singers automatically</label>
+  <button class="stop" onclick="send({t:'muteall'})">Mute all buses</button></div>
+  <div class="card"><b>Singers</b>${Object.entries(S.devices).map(([k,d])=>`<div class="row"><span>${d.name}</span><select onchange="send({t:'assign',id:'${k.replace(/\W/g,'')}',bus:+this.value})">${opts(d.bus)}</select>${d.approved?'':`<button class="go" onclick="send({t:'approve',id:'${k.replace(/\W/g,'')}'})">Approve</button>`}<button class="stop" onclick="send({t:'kick',id:'${k.replace(/\W/g,'')}'})">Remove</button></div>`).join('')||'<p>No singers yet. Ask them to scan the code.</p>'}</div>
+  <div class="grid">${S.buses.map(b=>`<div class="card">Bus ${b.id}<input value="${b.name}" onchange="send({t:'rename',bus:${b.id},value:this.value})"><p>${db(b.fader)}</p>
+  <input type="range" min="0" max="1" step="0.01" value="${b.fader}" onpointerdown="dragging=true" oninput="send({t:'fader',bus:${b.id},value:+this.value})"><button class="${b.muted?'stop':'go'}" onclick="send({t:'mute',bus:${b.id},value:${!b.muted}})">${b.muted?'Muted':'On'}</button></div>`).join('')}</div>`;
+}
+addEventListener('pointerup',()=>{if(dragging){dragging=false;setTimeout(draw,150)}});
+connect();
+</script></body></html>

@@ -1,0 +1,20 @@
+PC / LAPTOP (host app; build on the system you want it for)
+  npm install
+  npm run dist          -> installer appears in dist/
+  To change the PIN, add "pin":"5678" to config.json in the app's user-data folder, then restart.
+
+ANDROID (needs Android Studio)
+  cd mobile
+  npm install
+  npx cap add android
+  npx cap open android  -> Build > Build APK
+  If it cannot connect, set android:usesCleartextTraffic="true" on <application> in AndroidManifest.xml.
+
+iPHONE / iPAD (needs a Mac with Xcode)
+  cd mobile
+  npm install
+  npx cap add ios
+  npx cap open ios
+  In Info.plist add NSLocalNetworkUsageDescription (a short sentence), and under
+  App Transport Security Settings set Allows Local Networking = YES. Choose your team, then Run.
+  TestFlight or the App Store needs a paid Apple Developer account.
